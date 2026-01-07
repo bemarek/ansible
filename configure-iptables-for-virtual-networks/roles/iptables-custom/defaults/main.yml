@@ -1,0 +1,13 @@
+---
+# --- BASE CONFIGURATION ---
+iptables_open_tcp_ports: [22]
+# Docelowa polityka (ustawiana na samym końcu)
+iptables_final_input_policy: DROP
+iptables_final_forward_policy: DROP
+
+# --- VIRTUAL NETWORKS CONFIGURATION ---
+virtual_networks: []
+  # - name: "docker_bridge"
+  #   interface: "docker0"
+  #   cidr: "172.17.0.0/16"
+  #   nat: true

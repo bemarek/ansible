@@ -1,0 +1,124 @@
+---
+# ==============================================================================
+# ETAP 0: SAFETY FIRST (Zapobieganie odcięciu przy Flush)
+# ==============================================================================
+
+- name: (Safety) Ustawienie domyślnych polityk na ACCEPT przed czyszczeniem
+  # To zapobiega rozłączeniu SSH w momencie wykonania flush,
+  # jeśli poprzednia polityka była ustawiona na DROP.
+  ansible.builtin.iptables:
+    chain: "{{ item }}"
+    policy: ACCEPT
+  loop:
+    - INPUT
+    - FORWARD
+    - OUTPUT
+
+- name: Flush existing rules (Start from zero)
+  ansible.builtin.iptables:
+    flush: yes
+
+- name: Flush existing NAT rules
+  ansible.builtin.iptables:
+    table: nat
+    flush: yes
+
+- name: Restart libvirt to restore chains immediately
+  ansible.builtin.service:
+    name: libvirtd
+    state: restarted
+  ignore_errors: yes
+  when: ansible_os_family == "RedHat"
+
+# ==============================================================================
+# ETAP 1: BASE CONFIGURATION
+# ==============================================================================
+
+- name: Włączenie IP Forwarding
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: '1'
+    sysctl_set: yes
+    state: present
+    reload: yes
+
+- name: Base - Allow Loopback
+  ansible.builtin.iptables:
+    chain: INPUT
+    in_interface: lo
+    jump: ACCEPT
+
+- name: Base - Allow Established/Related (INPUT)
+  ansible.builtin.iptables:
+    chain: INPUT
+    ctstate: ESTABLISHED,RELATED
+    jump: ACCEPT
+
+- name: Base - Allow Established/Related (FORWARD)
+  ansible.builtin.iptables:
+    chain: FORWARD
+    ctstate: ESTABLISHED,RELATED
+    jump: ACCEPT
+
+- name: Base - Allow SSH (and other admin ports)
+  ansible.builtin.iptables:
+    chain: INPUT
+    protocol: tcp
+    destination_port: "{{ item }}"
+    jump: ACCEPT
+  loop: "{{ iptables_open_tcp_ports }}"
+
+# ==============================================================================
+# ETAP 2: VIRTUAL NETWORKS (Pętla)
+# ==============================================================================
+
+- name: VNET - Allow INPUT from virtual nets
+  ansible.builtin.iptables:
+    chain: INPUT
+    in_interface: "{{ item.interface }}"
+    source: "{{ item.cidr }}"
+    jump: ACCEPT
+    comment: "Allow input from {{ item.name }}"
+  loop: "{{ virtual_networks }}"
+  when: virtual_networks is defined
+
+- name: VNET - Allow FORWARD from virtual nets
+  ansible.builtin.iptables:
+    chain: FORWARD
+    in_interface: "{{ item.interface }}"
+    source: "{{ item.cidr }}"
+    jump: ACCEPT
+    comment: "Allow forwarding from {{ item.name }}"
+  loop: "{{ virtual_networks }}"
+  when: virtual_networks is defined
+
+- name: VNET - Enable NAT (Masquerade)
+  ansible.builtin.iptables:
+    table: nat
+    chain: POSTROUTING
+    source: "{{ item.cidr }}"
+    out_interface: "!{{ item.interface }}"
+    jump: MASQUERADE
+    comment: "NAT for {{ item.name }}"
+  loop: "{{ virtual_networks }}"
+  when: 
+    - virtual_networks is defined
+    - item.nat | default(false) | bool
+
+# ==============================================================================
+# ETAP 3: LOCKDOWN & SAVE (Zamykamy drzwi)
+# ==============================================================================
+
+- name: Set final INPUT policy to DROP
+  ansible.builtin.iptables:
+    chain: INPUT
+    policy: "{{ iptables_final_input_policy }}"
+
+- name: Set final FORWARD policy to DROP
+  ansible.builtin.iptables:
+    chain: FORWARD
+    policy: "{{ iptables_final_forward_policy }}"
+
+- name: Trigger save rules handler
+  ansible.builtin.command: /bin/true
+  notify: Save iptables rules

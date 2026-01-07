@@ -1,0 +1,11 @@
+---
+- name: Save rules (Debian/Ubuntu)
+  ansible.builtin.shell: netfilter-persistent save
+  listen: "Save iptables rules"
+  when: ansible_os_family == "Debian"
+
+- name: Save rules (RHEL/CentOS)
+  ansible.builtin.shell: service iptables save
+  listen: "Save iptables rules"
+  when: ansible_os_family == "RedHat"
+
