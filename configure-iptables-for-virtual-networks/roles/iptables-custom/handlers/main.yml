@@ -5,7 +5,7 @@
   when: ansible_os_family == "Debian"
 
 - name: Save rules (RHEL/CentOS)
-  ansible.builtin.shell: service iptables save
+  ansible.builtin.shell: iptables-save > /etc/sysconfig/iptables
   listen: "Save iptables rules"
   when: ansible_os_family == "RedHat"
 
