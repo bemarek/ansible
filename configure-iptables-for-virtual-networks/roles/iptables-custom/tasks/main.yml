@@ -1,11 +1,11 @@
 ---
 # ==============================================================================
-# ETAP 0: SAFETY FIRST (Zapobieganie odcięciu przy Flush)
+# ETAP 0: SAFETY FIRST (Preventing cutoff during flush).
 # ==============================================================================
 
-- name: (Safety) Ustawienie domyślnych polityk na ACCEPT przed czyszczeniem
-  # To zapobiega rozłączeniu SSH w momencie wykonania flush,
-  # jeśli poprzednia polityka była ustawiona na DROP.
+- name: (Safety) Setting default rules as ACCEPT before flushing.
+  # To prevent SSH from disconnecting when performing a flush
+  # if the previous rule was set to DROP.
   ansible.builtin.iptables:
     chain: "{{ item }}"
     policy: ACCEPT
@@ -34,7 +34,7 @@
 # ETAP 1: BASE CONFIGURATION
 # ==============================================================================
 
-- name: Włączenie IP Forwarding
+- name: Turn on ip forwarding
   ansible.posix.sysctl:
     name: net.ipv4.ip_forward
     value: '1'
@@ -68,8 +68,16 @@
     jump: ACCEPT
   loop: "{{ iptables_open_tcp_ports }}"
 
+- name: Base - Allow KVM VNC/SPICE Consoles (5900-5920)
+  ansible.builtin.iptables:
+    chain: INPUT
+    protocol: tcp
+    destination_port: "5900:5920"
+    jump: ACCEPT
+    comment: "Allow VNC/SPICE consoles for VMs"
+
 # ==============================================================================
-# ETAP 2: VIRTUAL NETWORKS (Pętla)
+# ETAP 2: VIRTUAL NETWORKS
 # ==============================================================================
 
 - name: VNET - Allow INPUT from virtual nets
@@ -106,7 +114,7 @@
     - item.nat | default(false) | bool
 
 # ==============================================================================
-# ETAP 3: LOCKDOWN & SAVE (Zamykamy drzwi)
+# ETAP 3: LOCKDOWN & SAVE
 # ==============================================================================
 
 - name: Set final INPUT policy to DROP
